@@ -7,7 +7,10 @@ y lo avisa.
 Para ejecutarla en tu ordenador:  python app.py   (web en http://localhost:8050)
 En Render se arranca con:         gunicorn app:server
 """
+import hashlib
+import pickle
 from pathlib import Path
+
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -33,6 +36,7 @@ from funciones import (
 )
 
 CARPETA = Path(__file__).parent
+ARCHIVO_CACHE = CARPETA / "cache" / "evaluaciones.pkl"
 
 # Colores
 VERDE = "#1b7f5c"
@@ -76,15 +80,50 @@ def cargar_datos():
 
 historial, origen = cargar_datos()
 
+def calcular_evaluaciones(historial):
+    """Parte lenta del arranque: prueba los métodos en el pasado y entrena el modelo.
+
+    Devuelve (calidades, modelo_final, cobertura).
+    """
+    calidades = {nombre: evaluar(historial, n_pruebas=40, metodo=metodo)
+                 for nombre, metodo in METODOS_DE_REFERENCIA.items()}
+    modelo_final = None
+    cobertura = None  # % de precios reales que caen dentro del intervalo del 80 %
+    if len(historial) >= 24 * MIN_DIAS_PARA_MODELO:
+        modelo_examen, modelo_final = preparar_modelos(historial)
+        calidades[NOMBRE_MODELO] = evaluar(historial, n_pruebas=40, metodo=modelo_examen.prever_central)
+        cobertura = evaluar_intervalo(historial, modelo_examen)
+    return calidades, modelo_final, cobertura
+
+
+def evaluaciones_con_cache(historial):
+    """Como calcular_evaluaciones, pero guardando el resultado en cache/evaluaciones.pkl.
+
+    En Render se calcula una vez al construir la web (python precalcular.py) y al arrancar
+    solo se lee el archivo (segundos). La caché se descarta sola si cambian los datos
+    o el código de funciones.py.
+    """
+    firma = (len(historial), str(historial.index[-1]), round(float(historial.iloc[-1]), 4),
+             hashlib.md5((CARPETA / "funciones.py").read_bytes()).hexdigest())
+    try:
+        with open(ARCHIVO_CACHE, "rb") as archivo:
+            guardado = pickle.load(archivo)
+        if guardado["firma"] == firma:
+            return guardado["resultado"]
+    except Exception:  # no existe, está estropeada o es de otra versión: se recalcula
+        pass
+    resultado = calcular_evaluaciones(historial)
+    try:
+        ARCHIVO_CACHE.parent.mkdir(exist_ok=True)
+        with open(ARCHIVO_CACHE, "wb") as archivo:
+            pickle.dump({"firma": firma, "resultado": resultado}, archivo)
+    except OSError:
+        pass  # si no se puede escribir, no pasa nada: solo tardará más al arrancar
+    return resultado
+
+
 # Probamos en el pasado los métodos sencillos y el modelo de aprendizaje automático
-calidades = {nombre: evaluar(historial, n_pruebas=40, metodo=metodo)
-             for nombre, metodo in METODOS_DE_REFERENCIA.items()}
-modelo_final = None
-cobertura = None  # % de precios reales que caen dentro del intervalo del 80 %
-if len(historial) >= 24 * MIN_DIAS_PARA_MODELO:
-    modelo_examen, modelo_final = preparar_modelos(historial)
-    calidades[NOMBRE_MODELO] = evaluar(historial, n_pruebas=40, metodo=modelo_examen.prever_central)
-    cobertura = evaluar_intervalo(historial, modelo_examen)
+calidades, modelo_final, cobertura = evaluaciones_con_cache(historial)
 
 # Usamos el que menos se equivoca (el modelo solo si de verdad gana a los sencillos)
 metodo_elegido = min(calidades, key=lambda nombre: calidades[nombre]["mae"].mean())
