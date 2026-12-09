@@ -1,9 +1,5 @@
 """Pruebas automáticas de funciones.py. Se ejecutan con:  pytest -q
 
-Las pruebas de descarga usan un "servidor falso" (no usan internet). OJO: el JSON
-falso sigue la forma de la documentación oficial de REData, pero los títulos de las
-series ("Precio mercado spot", "PVPC") son una suposición. Estas pruebas comprueban
-NUESTRO código; no demuestran que REData responda exactamente así.
 """
 import pandas as pd
 import pytest
