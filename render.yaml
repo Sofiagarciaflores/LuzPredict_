@@ -5,7 +5,7 @@ services:
     name: luzpredict
     runtime: python
     plan: free
-       buildCommand: pip install -r requirements.txt && python precalcular.py
+    buildCommand: pip install -r requirements.txt && python precalcular.py
     startCommand: gunicorn app:server --bind 0.0.0.0:$PORT --workers 1 --timeout 120
     autoDeploy: true
     envVars:
